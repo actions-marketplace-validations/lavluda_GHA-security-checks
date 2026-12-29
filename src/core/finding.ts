@@ -18,6 +18,8 @@ export interface FindingLocation {
 
 export interface Finding {
   id: string;
+  /** Stable identifier of the check that produced this finding (shared by all instances). Used as the SARIF rule id. */
+  ruleId?: string;
   title: string;
   description: string;
   category: FindingCategory;
@@ -42,6 +44,8 @@ export interface ScanResult {
   findings: Finding[];
   summary: ScanSummary;
   failed: boolean;
+  /** Ids of the open findings that made the policy fail. Empty when the run passed. */
+  blockingIds?: string[];
   mode: string;
   generatedAt: string;
 }

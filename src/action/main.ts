@@ -11,11 +11,13 @@ async function main(): Promise<void> {
   const cwd = input("cwd", args) || process.cwd();
   const token = input("github-token", args);
 
+  const requireCompleteScan = input("fail-on-incomplete", args);
   const { config, result, reports } = await runSecurityCheck({
     cwd,
     configPath,
     overrides: {
       mode,
+      ...(requireCompleteScan === undefined ? {} : { failOnIncomplete: requireCompleteScan.toLowerCase() === "true" }),
       outputs: {
         json: outputInput("json-report", "security-results.json", args),
         markdown: outputInput("markdown-report", "security-summary.md", args),
@@ -27,21 +29,31 @@ async function main(): Promise<void> {
     }
   });
 
-  await publishGitHubReport(result, {
-    token,
-    prComment: config.outputs.prComment,
-    jobSummary: config.outputs.githubSummary,
-    annotations: config.outputs.annotations
-  });
-
   core.setOutput("failed", String(result.failed));
   core.setOutput("findings", String(result.summary.total));
   core.setOutput("json-report", reports.json ?? "");
   core.setOutput("markdown-report", reports.markdown ?? "");
   core.setOutput("sarif-report", reports.sarif ?? "");
 
+  // Reporting is best effort: a read-only token (e.g. on fork PRs) must not fail the audit itself.
+  try {
+    await publishGitHubReport(result, {
+      token,
+      prComment: config.outputs.prComment,
+      jobSummary: config.outputs.githubSummary,
+      annotations: config.outputs.annotations
+    });
+  } catch (error) {
+    core.warning(
+      `Could not publish the GitHub report: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
   if (result.failed) {
-    core.setFailed(`Security policy failed with ${result.summary.total} finding(s).`);
+    const blocking = result.blockingIds?.length ?? 0;
+    core.setFailed(
+      `Security policy failed: ${blocking} blocking finding(s) of ${result.summary.total} total.`
+    );
   }
 }
 
